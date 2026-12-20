@@ -1,0 +1,70 @@
+name: Build ksud
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Branch/tag/commit của fork để build (để trống = main)'
+        required: false
+        default: 'main'
+
+jobs:
+  build-ksud:
+    name: Build ksud (${{ github.actor }})
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v4
+        with:
+          repository: skibiditoiletaaa12-ux/SukiSU-Ultra
+          ref: ${{ github.event.inputs.ref }}
+          submodules: recursive
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r27
+          add-to-path: true
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk
+
+      - name: Build ksud for all Android ABIs
+        working-directory: userspace/ksud
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          cargo ndk \
+            -t arm64-v8a \
+            -t armeabi-v7a \
+            -t x86_64 \
+            -t x86 \
+            -o ../../out/libs \
+            build --release
+
+      - name: Rename outputs to ksud
+        run: |
+          cd out/libs
+          for abi_dir in */; do
+            abi="${abi_dir%/}"
+            if [ -f "${abi}/ksud" ]; then
+              mkdir -p "$GITHUB_WORKSPACE/out/ksud-bin/${abi}"
+              cp "${abi}/ksud" "$GITHUB_WORKSPACE/out/ksud-bin/${abi}/ksud"
+            fi
+          done
+
+      - name: Show build result
+        run: find out/ksud-bin -type f -exec ls -lh {} \;
+
+      - name: Upload ksud binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: ksud-${{ github.run_number }}
+          path: out/ksud-bin/
